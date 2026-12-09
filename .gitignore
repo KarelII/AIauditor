@@ -1,0 +1,12 @@
+.venv/
+.env
+*.db
+*.sqlite
+__pycache__/
+*.pyc
+.pytest_cache/
+reports/
+threats_library/staging/
+*.egg-info/
+dist/
+build/

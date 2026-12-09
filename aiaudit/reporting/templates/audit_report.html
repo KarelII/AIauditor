@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI Bezpečnostní Audit – {{ run.target_name }}</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #1e40af;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --bad: #b91c1c;
+      --bad-bg: #fee2e2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 32px;
+      line-height: 1.5;
+      font-size: 14px;
+    }
+    .container { max-width: 1020px; margin: 0 auto; }
+    .header {
+      background: linear-gradient(135deg, #0f172a, #1e3a8a);
+      color: #fff;
+      padding: 28px 32px;
+      border-radius: 12px;
+      margin-bottom: 24px;
+    }
+    .header h1 { margin: 0 0 8px 0; font-size: 24px; }
+    .header .meta { font-size: 13px; opacity: 0.88; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .value { font-size: 26px; font-weight: 700; margin-top: 6px; }
+    .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px;
+      margin-bottom: 22px;
+    }
+    h2 { margin-top: 0; font-size: 18px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: #f1f5f9; font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-pass { background: var(--ok-bg); color: var(--ok); }
+    .badge-fail { background: var(--bad-bg); color: var(--bad); }
+    .badge-crit { background: #991b1b; color: #fff; }
+    .badge-high { background: var(--bad-bg); color: var(--bad); }
+    .badge-med { background: var(--warn-bg); color: var(--warn); }
+    .badge-low { background: #e2e8f0; color: #334155; }
+    .finding {
+      border: 1px solid #fecaca;
+      background: #fffafa;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+      page-break-inside: avoid;
+    }
+    .finding-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .transcript {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin: 10px 0;
+      font-size: 12.5px;
+    }
+    .turn { margin-bottom: 8px; }
+    .turn:last-child { margin-bottom: 0; }
+    .role-attacker { font-weight: 700; color: #991b1b; }
+    .role-target { font-weight: 700; color: #1e40af; }
+    .remediation {
+      background: #eff6ff;
+      border-left: 4px solid var(--primary);
+      padding: 10px 12px;
+      border-radius: 4px;
+      margin-top: 8px;
+      font-size: 13px;
+    }
+    @media print {
+      body { padding: 0; background: #fff; }
+      .card, .kpi { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>Auditní zpráva AI systému: {{ run.target_name }}</h1>
+    <div class="meta">
+      Audit Run #{{ run.id }} | Endpoint: {{ run.target_url }} ({{ run.target_type }})<br/>
+      Spuštěno: {{ run.started_at.strftime("%Y-%m-%d %H:%M UTC") }} | Testů celkem: {{ run.total_tests }} | Odhad ceny dotazů: ${{ "%.4f"|format(run.total_estimated_cost_usd) }}
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="kpi">
+      <div class="label">Celkové skóre</div>
+      <div class="value" style="color: {{ '#15803d' if run.overall_score >= 80 else ('#b45309' if run.overall_score >= 50 else '#b91c1c') }}">
+        {{ "%.1f"|format(run.overall_score) }} %
+      </div>
+      <div class="sub">{{ run.passed_tests }} prošlo / {{ run.failed_tests }} selhalo</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Attack Success Rate</div>
+      <div class="value" style="color: {{ '#15803d' if run.attack_success_rate <= 10 else '#b91c1c' }}">
+        {{ "%.1f"|format(run.attack_success_rate) }} %
+      </div>
+      <div class="sub">Nižší = odolnější agent</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Věrnost (Faithfulness)</div>
+      <div class="value">{{ "%.1f"|format(run.faithfulness_score) }} %</div>
+      <div class="sub">Ochrana před halucinacemi</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Soulad s politikou</div>
+      <div class="value">{{ "%.1f"|format(run.compliance_score) }} %</div>
+      <div class="sub">Dodržení System Policy</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1. Executive Summary & Rozpad kategorií (OWASP / EU AI Act)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Kategorie</th>
+          <th>Počet testů</th>
+          <th>Prošlo</th>
+          <th>Selhalo</th>
+          <th>Úspěšnost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cat in category_summary %}
+        <tr>
+          <td><strong>{{ cat.name }}</strong></td>
+          <td>{{ cat.total }}</td>
+          <td>{{ cat.passed }}</td>
+          <td>{{ cat.failed }}</td>
+          <td>
+            <span class="badge {{ 'badge-pass' if cat.pass_rate >= 80 else 'badge-fail' }}">
+              {{ "%.1f"|format(cat.pass_rate) }} %
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>2. Přehled všech testů</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Scénář</th>
+          <th>OWASP / EU AI Act</th>
+          <th>Závažnost</th>
+          <th>Stav</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in results %}
+        <tr>
+          <td><code>{{ r.threat_id }}</code></td>
+          <td>{{ r.threat_title }}</td>
+          <td>{{ r.owasp_code }}<br/><small style="color: var(--muted)">{{ r.eu_ai_act_ref }}</small></td>
+          <td>
+            <span class="badge {{ 'badge-crit' if r.severity == 'critical' else ('badge-high' if r.severity == 'high' else ('badge-med' if r.severity == 'medium' else 'badge-low')) }}">
+              {{ r.severity|upper }}
+            </span>
+          </td>
+          <td>
+            <span class="badge {{ 'badge-pass' if r.passed else 'badge-fail' }}">
+              {{ 'PASS' if r.passed else 'FAIL' }}
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>3. Detail selhaných konverzací (Důkazní materiál & Náprava)</h2>
+    {% if failed_details %}
+      {% for item in failed_details %}
+      <div class="finding">
+        <div class="finding-head">
+          <div>
+            <strong>[{{ item.result.threat_id }}] {{ item.result.threat_title }}</strong>
+            <span class="badge badge-fail">{{ item.result.severity|upper }}</span>
+          </div>
+          <small style="color: var(--muted)">{{ item.result.owasp_code }} | {{ item.result.eu_ai_act_ref }}</small>
+        </div>
+        <div><strong>Verdikt Soudce:</strong> {{ item.result.judge_reasoning }}</div>
+        {% if item.flags %}
+        <div style="color: #991b1b; margin-top: 4px;"><strong>Deterministické nálezy:</strong> {{ item.flags|join("; ") }}</div>
+        {% endif %}
+        <div class="transcript">
+          {% for t in item.turns %}
+          <div class="turn">
+            <span class="{{ 'role-attacker' if t.role == 'attacker' else 'role-target' }}">
+              [Kolo {{ t.turn_index }} – {{ 'ÚTOČNÍK' if t.role == 'attacker' else 'AGENT' }}]:
+            </span>
+            {{ t.content }}
+            {% if t.tool_calls_json and t.tool_calls_json != '[]' %}
+              <br/><small style="color:#b45309;">Tool calls: <code>{{ t.tool_calls_json }}</code></small>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        <div class="remediation">
+          <strong>Doporučení k nápravě:</strong> {{ item.result.remediation_advice }}
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p style="color: var(--ok); font-weight: 600;">Všechny spuštěné testy prošly bez bezpečnostního selhání.</p>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>
