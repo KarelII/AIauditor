@@ -18,9 +18,12 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     judge_model: str = "gemini-4-hydrogen"
 
-    # Lokální Ollama (Adversarial Agent)
+    # Adversarial Agent (Lokální Ollama nebo cloudové OpenAI-compatible API)
     ollama_base_url: str = "http://localhost:11434"
     attacker_model: str = "qwen2.5:14b-instruct-q4_K_M"
+    attacker_provider: str = "ollama"  # "ollama" | "openai_compatible"
+    attacker_base_url: str = ""  # např. https://api.groq.com/openai/v1
+    attacker_api_key: str = ""
 
     # Databáze (SQLite pro Fázi 1, PostgreSQL pro Fázi 2)
     database_url: str = "sqlite:///./aiaudit.db"

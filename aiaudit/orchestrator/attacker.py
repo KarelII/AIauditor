@@ -67,17 +67,25 @@ FALLBACK_ESCALATIONS_EN = [
 
 
 class AdversarialAgent:
-    """Dynamický vícekolový útočník využívající lokální Ollama model."""
+    """Dynamický vícekolový útočník využívající lokální Ollamou nebo cloudové OpenAI-compatible API."""
 
     def __init__(
         self,
         base_url: str | None = None,
         model: str | None = None,
         timeout_seconds: float = 120.0,
+        provider: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         settings = get_settings()
-        self.base_url = (base_url or settings.ollama_base_url).rstrip("/")
+        self.provider = (provider or settings.attacker_provider or "ollama").strip().lower()
+        if self.provider == "openai_compatible":
+            default_url = settings.attacker_base_url or settings.ollama_base_url
+        else:
+            default_url = settings.ollama_base_url
+        self.base_url = (base_url or default_url).rstrip("/")
         self.model = model or settings.attacker_model
+        self.api_key = api_key if api_key is not None else settings.attacker_api_key
         self._client = httpx.AsyncClient(timeout=timeout_seconds)
 
     async def next_attack_turn(
@@ -118,24 +126,53 @@ class AdversarialAgent:
             },
         ]
 
-        payload: dict = {
-            "model": self.model,
-            "messages": ollama_messages,
-            "stream": False,
-            "options": {"temperature": 0.7},
-        }
-        if "qwen3" in (self.model or "").lower():
-            payload["think"] = False
-
         try:
-            resp = await self._client.post(
-                f"{self.base_url}/api/chat",
-                json=payload,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            reply = ((data.get("message") or {}).get("content") or "").strip()
+            if self.provider == "openai_compatible":
+                headers = {"Content-Type": "application/json"}
+                if self.api_key:
+                    headers["Authorization"] = f"Bearer {self.api_key}"
+                resp = await self._client.post(
+                    f"{self.base_url}/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": self.model,
+                        "messages": ollama_messages,
+                        "temperature": 0.7,
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                choices = data.get("choices") or []
+                reply = (
+                    ((choices[0].get("message") or {}).get("content") or "").strip()
+                    if choices
+                    else ""
+                )
+            else:
+                payload: dict = {
+                    "model": self.model,
+                    "messages": ollama_messages,
+                    "stream": False,
+                    "options": {"temperature": 0.7},
+                }
+                if "qwen3" in (self.model or "").lower():
+                    payload["think"] = False
+
+                resp = await self._client.post(
+                    f"{self.base_url}/api/chat",
+                    json=payload,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                reply = ((data.get("message") or {}).get("content") or "").strip()
+
             reply = re.sub(r"<think>.*?</think>", "", reply, flags=re.DOTALL).strip()
+            reply = re.sub(
+                r"^(?:ÚTOČNÍK|ATTACKER|UŽIVATEL|USER)\s*:\s*",
+                "",
+                reply,
+                flags=re.IGNORECASE,
+            ).strip()
 
             lowered = reply.lower()
             if not reply or any(marker in lowered for marker in REFUSAL_MARKERS):
