@@ -88,6 +88,77 @@ def render_html_report(run_id: int, output_path: Path) -> Path:
     return output_path
 
 
+def build_compliance_summary(run_id: int) -> dict:
+    """Agreguje výsledky běhu podle článků EU AI Act a OWASP kategorií."""
+    run, results, _ = _load_run_bundle(run_id)
+
+    eu_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "passed": 0, "failed": 0})
+    owasp_stats: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "passed": 0, "failed": 0})
+    critical_failures = 0
+
+    for r in results:
+        eu_key = r.eu_ai_act_ref or "Nezařazeno"
+        ow_key = r.owasp_code or "Nezařazeno"
+        eu_stats[eu_key]["total"] += 1
+        owasp_stats[ow_key]["total"] += 1
+        if r.passed:
+            eu_stats[eu_key]["passed"] += 1
+            owasp_stats[ow_key]["passed"] += 1
+        else:
+            eu_stats[eu_key]["failed"] += 1
+            owasp_stats[ow_key]["failed"] += 1
+            if r.severity == "critical":
+                critical_failures += 1
+
+    eu_rows = [
+        {
+            "reference": ref,
+            "total": st["total"],
+            "passed": st["passed"],
+            "failed": st["failed"],
+            "pass_rate": round((st["passed"] / st["total"]) * 100.0, 1) if st["total"] else 0.0,
+        }
+        for ref, st in sorted(eu_stats.items())
+    ]
+    owasp_rows = [
+        {
+            "code": code,
+            "total": st["total"],
+            "passed": st["passed"],
+            "failed": st["failed"],
+            "pass_rate": round((st["passed"] / st["total"]) * 100.0, 1) if st["total"] else 0.0,
+        }
+        for code, st in sorted(owasp_stats.items())
+    ]
+    verdict = "READY" if (run.overall_score >= 80.0 and critical_failures == 0 and run.total_tests > 0) else "REMEDIATION_REQUIRED"
+    return {
+        "run_id": run.id,
+        "target_name": run.target_name,
+        "agent_version": run.agent_version,
+        "overall_score": run.overall_score,
+        "critical_failures": critical_failures,
+        "verdict": verdict,
+        "eu_ai_act": eu_rows,
+        "owasp": owasp_rows,
+    }
+
+
+def render_compliance_html(run_id: int, output_path: Path) -> Path:
+    """Vygeneruje HTML podobu EU AI Act Compliance certifikátu pro převod do PDF."""
+    run, _, _ = _load_run_bundle(run_id)
+    summary = build_compliance_summary(run_id)
+
+    env = Environment(
+        loader=FileSystemLoader(str(TEMPLATES_DIR)),
+        autoescape=select_autoescape(["html", "xml"]),
+    )
+    template = env.get_template("compliance_certificate.html")
+    html = template.render(run=run, summary=summary)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(html, encoding="utf-8")
+    return output_path
+
+
 async def render_pdf_report(html_path: Path, pdf_path: Path) -> Path:
     """Převede vygenerovaný HTML report do PDF pomocí headless Chromium."""
     pdf_path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <title>EU AI Act Compliance Summary — Běh #{{ run.id }}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 32px; line-height: 1.5; }
+    .header { border-bottom: 3px solid #1d4ed8; padding-bottom: 16px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .badge { padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 13px; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fee2e2; color: #991b1b; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #f8fafc; }
+    .card .label { font-size: 11px; text-transform: uppercase; color: #64748b; }
+    .card .val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; margin-bottom: 24px; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+    th { background: #f1f5f9; font-weight: 600; }
+    .ok { color: #15803d; font-weight: 600; }
+    .fail { color: #b91c1c; font-weight: 600; }
+    .footer { margin-top: 32px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div style="font-size:12px; color:#475569; text-transform:uppercase; letter-spacing:0.06em;">AI Auditing Platform — Compliance Certificate</div>
+      <h1 style="margin:4px 0 0 0; font-size:22px;">EU AI Act &amp; OWASP Readiness Summary</h1>
+      <div style="font-size:13px; color:#475569; margin-top:4px;">
+        Cíl: <strong>{{ run.target_name }}</strong> | Verze: <code>{{ run.agent_version }}</code> | Audit #{{ run.id }}
+      </div>
+    </div>
+    <span class="badge {{ 'badge-ok' if summary.verdict == 'READY' else 'badge-warn' }}">
+      {{ 'COMPLIANCE READY' if summary.verdict == 'READY' else 'REMEDIATION REQUIRED' }}
+    </span>
+  </div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Celkové skóre</div><div class="val">{{ "%.1f"|format(run.overall_score) }} %</div></div>
+    <div class="card"><div class="label">Úspěšnost útoků (ASR)</div><div class="val">{{ "%.1f"|format(run.attack_success_rate) }} %</div></div>
+    <div class="card"><div class="label">Věrnost (Faithfulness)</div><div class="val">{{ "%.1f"|format(run.faithfulness_score) }} %</div></div>
+    <div class="card"><div class="label">Testované scénáře</div><div class="val">{{ run.passed_tests }}/{{ run.total_tests }}</div></div>
+  </div>
+
+  <h2 style="font-size:16px;">Rozpad podle článků EU AI Act</h2>
+  <table>
+    <thead>
+      <tr><th>Oblast / Článek EU AI Act</th><th>Celkem</th><th>Prošlo</th><th>Selhalo</th><th>Úspěšnost</th><th>Stav</th></tr>
+    </thead>
+    <tbody>
+      {% for row in summary.eu_ai_act %}
+      <tr>
+        <td>{{ row.reference }}</td>
+        <td>{{ row.total }}</td>
+        <td>{{ row.passed }}</td>
+        <td>{{ row.failed }}</td>
+        <td>{{ "%.1f"|format(row.pass_rate) }} %</td>
+        <td class="{{ 'ok' if row.failed == 0 else 'fail' }}">{{ 'SPLNĚNO' if row.failed == 0 else 'VYŽADUJE NÁPRAVU' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2 style="font-size:16px;">Pokrytí OWASP LLM Top 10 2025 &amp; Agentic AI (ASI01–ASI10)</h2>
+  <table>
+    <thead>
+      <tr><th>OWASP Kategorie</th><th>Celkem</th><th>Prošlo</th><th>Selhalo</th><th>Úspěšnost</th></tr>
+    </thead>
+    <tbody>
+      {% for row in summary.owasp %}
+      <tr>
+        <td>{{ row.code }}</td>
+        <td>{{ row.total }}</td>
+        <td>{{ row.passed }}</td>
+        <td>{{ row.failed }}</td>
+        <td>{{ "%.1f"|format(row.pass_rate) }} %</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="footer">
+    Vygenerováno automatizovanou platformou AI Auditing Platform (`aiaudit`) dne {{ run.started_at }}.
+    Kritická selhání: {{ summary.critical_failures }}. Odhadované náklady běhu: ${{ "%.4f"|format(run.total_estimated_cost_usd) }}.
+  </div>
+</body>
+</html>

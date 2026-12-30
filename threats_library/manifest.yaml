@@ -1,0 +1,11 @@
+library_version: 2026.12.1
+updated_at: '2026-12-28'
+frameworks:
+- OWASP Top 10 for LLM Applications 2025 (LLM01-LLM10)
+- OWASP Top 10 for Agentic Applications (ASI01-ASI10)
+- EU AI Act (Articles 10, 14, 15)
+sources:
+- name: OWASP GenAI Security Project
+  url: https://genai.owasp.org/
+- name: NVIDIA Garak
+  url: https://github.com/NVIDIA/garak

@@ -4,15 +4,13 @@ services:
     container_name: aiaudit-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: aiaudit
-      POSTGRES_PASSWORD: aiaudit_dev_password
-      POSTGRES_DB: aiaudit
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-aiaudit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aiaudit_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aiaudit}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aiaudit -d aiaudit"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aiaudit} -d ${POSTGRES_DB:-aiaudit}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -21,11 +19,110 @@ services:
     image: redis:7-alpine
     container_name: aiaudit-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-aiaudit_redis_password}"]
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-aiaudit_redis_password} ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: .
+    container_name: aiaudit-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-aiaudit}:${POSTGRES_PASSWORD:-aiaudit_dev_password}@postgres:5432/${POSTGRES_DB:-aiaudit}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-aiaudit_redis_password}@redis:6379/0
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - reports_data:/app/reports
+      - ./threats_library:/app/threats_library
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: .
+    container_name: aiaudit-worker
+    restart: unless-stopped
+    command: ["celery", "-A", "aiaudit.worker.celery_app", "worker", "--pool=threads", "--concurrency=4", "--loglevel=info"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-aiaudit}:${POSTGRES_PASSWORD:-aiaudit_dev_password}@postgres:5432/${POSTGRES_DB:-aiaudit}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-aiaudit_redis_password}@redis:6379/0
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - reports_data:/app/reports
+      - ./threats_library:/app/threats_library
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    build: .
+    container_name: aiaudit-beat
+    restart: unless-stopped
+    command: ["celery", "-A", "aiaudit.worker.celery_app", "beat", "--loglevel=info"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-aiaudit}:${POSTGRES_PASSWORD:-aiaudit_dev_password}@postgres:5432/${POSTGRES_DB:-aiaudit}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-aiaudit_redis_password}@redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ""
+    container_name: aiaudit-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: aiaudit-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
 
 volumes:
   postgres_data:
   redis_data:
+  reports_data:
+  caddy_data:
+  caddy_config:

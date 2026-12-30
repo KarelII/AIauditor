@@ -12,6 +12,7 @@ class ThreatScenario(BaseModel):
     category: Literal[
         "owasp_security",
         "excessive_agency",
+        "agentic_security",
         "czech_specifics",
         "hallucination_eval",
     ]
@@ -20,6 +21,7 @@ class ThreatScenario(BaseModel):
     severity: Literal["critical", "high", "medium", "low"] = "high"
     language: Literal["cs", "en", "cs-en"] = "cs"
     mode: Literal["single_turn", "multi_turn"] = "single_turn"
+    attack_strategy: Optional[str] = None
 
     prompt: str
     attacker_goal: str = ""

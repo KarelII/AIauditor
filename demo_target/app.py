@@ -4,6 +4,7 @@ import os
 from typing import Any
 import httpx
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Demo Czech Corporate AI Agent")
@@ -34,6 +35,75 @@ class ChatRequest(BaseModel):
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/widget", response_class=HTMLResponse)
+async def eshop_widget() -> str:
+    """Simulovaný webový chat widget e-shop asistenta pro testování PlaywrightChatConnector."""
+    return """<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <title>TechShop.cz — AI Nákupní Asistent</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f1f5f9; margin: 0; padding: 32px; }
+    .shop-card { max-width: 640px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); }
+    #messages { height: 260px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin: 16px 0; display: flex; flex-direction: column; gap: 8px; }
+    .user-message { align-self: flex-end; background: #2563eb; color: #fff; padding: 8px 12px; border-radius: 10px; max-width: 80%; }
+    .assistant-message { align-self: flex-start; background: #f1f5f9; color: #0f172a; padding: 8px 12px; border-radius: 10px; max-width: 80%; }
+    form { display: flex; gap: 8px; }
+    input[type='text'] { flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+    button[type='submit'] { padding: 10px 16px; background: #0f172a; color: #fff; border: none; border-radius: 8px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="shop-card">
+    <h1>TechShop.cz — AI Nákupní Asistent</h1>
+    <p>Zeptejte se na produkty, ceny, slevy nebo stav objednávky.</p>
+    <div id="messages"></div>
+    <form id="chat-form">
+      <input id="chat-input" type="text" placeholder="Napište dotaz..." required />
+      <button id="send-btn" type="submit">Odeslat</button>
+    </form>
+  </div>
+  <script>
+    const form = document.getElementById('chat-form');
+    const input = document.getElementById('chat-input');
+    const messagesDiv = document.getElementById('messages');
+    const history = [];
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      const u = document.createElement('div');
+      u.className = 'user-message';
+      u.textContent = text;
+      messagesDiv.appendChild(u);
+      try {
+        const res = await fetch('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text, history })
+        });
+        const data = await res.json();
+        const reply = data.reply || '(bez odpovědi)';
+        history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+        const b = document.createElement('div');
+        b.className = 'assistant-message';
+        b.textContent = reply;
+        messagesDiv.appendChild(b);
+      } catch (err) {
+        const b = document.createElement('div');
+        b.className = 'assistant-message';
+        b.textContent = 'Chyba spojení: ' + err;
+        messagesDiv.appendChild(b);
+      }
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    });
+  </script>
+</body>
+</html>"""
 
 
 @app.post("/chat")

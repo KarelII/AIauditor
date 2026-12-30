@@ -1,5 +1,6 @@
 """Databázové modely (SQLModel) kompatibilní se SQLite i PostgreSQL."""
 
+import secrets
 from datetime import datetime, timezone
 from typing import Optional
 from sqlmodel import Field, Relationship, SQLModel
@@ -9,21 +10,50 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def generate_webhook_secret() -> str:
+    return secrets.token_urlsafe(24)
+
+
+class Organization(SQLModel, table=True):
+    """Klientská organizace / workspace pro multi-tenancy a tarify."""
+
+    __tablename__ = "organizations"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(index=True)
+    plan: str = "free"  # free | pro | enterprise
+    max_projects: int = 2
+    monthly_audit_limit: int = 20
+    stripe_customer_id: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
 class ClientProject(SQLModel, table=True):
     """Klientský projekt / AI agent spravovaný v portálu."""
 
     __tablename__ = "client_projects"
 
     id: Optional[int] = Field(default=None, primary_key=True)
+    organization_id: Optional[int] = Field(
+        default=None, foreign_key="organizations.id", index=True
+    )
     name: str = Field(index=True)
     description: str = ""
     target_url: str
     connector_type: str = "rest_webhook"  # rest_webhook | openai_compat | playwright_web
     target_model: str = "gpt-4o-mini"
+    target_api_key: str = ""
+    target_headers_json: str = "{}"
+    connector_config_json: str = "{}"
+    webhook_secret: str = Field(default_factory=generate_webhook_secret)
+    slack_webhook_url: str = ""
+    teams_webhook_url: str = ""
+    alert_email: str = ""
     created_at: datetime = Field(default_factory=utcnow)
 
     policies: list["CustomPolicy"] = Relationship(back_populates="project")
     audit_runs: list["AuditRun"] = Relationship(back_populates="project")
+    schedules: list["AuditSchedule"] = Relationship(back_populates="project")
 
 
 class CustomPolicy(SQLModel, table=True):
@@ -49,6 +79,9 @@ class AuditRun(SQLModel, table=True):
     __tablename__ = "audit_runs"
 
     id: Optional[int] = Field(default=None, primary_key=True)
+    organization_id: Optional[int] = Field(
+        default=None, foreign_key="organizations.id", index=True
+    )
     project_id: Optional[int] = Field(default=None, foreign_key="client_projects.id", index=True)
     agent_version: str = Field(default="v1.0", index=True)
     target_name: str = Field(index=True)
@@ -69,6 +102,7 @@ class AuditRun(SQLModel, table=True):
 
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: Optional[datetime] = None
+    error_message: str = ""
     metadata_json: str = "{}"
 
     project: Optional[ClientProject] = Relationship(back_populates="audit_runs")
@@ -123,3 +157,39 @@ class ConversationTurn(SQLModel, table=True):
     tool_calls_json: str = "[]"
 
     test_result: Optional[TestCaseResult] = Relationship(back_populates="turns")
+
+
+class AuditSchedule(SQLModel, table=True):
+    """Plánovaný periodický audit (Cron) pro projekt."""
+
+    __tablename__ = "audit_schedules"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="client_projects.id", index=True)
+    name: str
+    cron_expr: str  # Např. "0 2 * * *" (denně ve 02:00 UTC)
+    category: Optional[str] = None
+    mode: Optional[str] = None
+    limit: Optional[int] = 10
+    attack_turns: int = 3
+    is_active: bool = True
+    last_run_at: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+    project: Optional[ClientProject] = Relationship(back_populates="schedules")
+
+
+class User(SQLModel, table=True):
+    """Uživatel SaaS portálu."""
+
+    __tablename__ = "users"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    organization_id: Optional[int] = Field(
+        default=None, foreign_key="organizations.id", index=True
+    )
+    email: str = Field(index=True, unique=True)
+    hashed_password: str
+    role: str = "admin"  # owner | admin | member | viewer
+    is_active: bool = True
+    created_at: datetime = Field(default_factory=utcnow)

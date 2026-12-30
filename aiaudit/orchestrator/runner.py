@@ -41,11 +41,15 @@ class AuditRunner:
         project_id: int | None = None,
         agent_version: str = "v1.0",
         on_progress: Callable[[int, int, TestCaseResult], None] | None = None,
+        extra_forbidden_tools: list[str] | None = None,
+        extra_rag_context: str = "",
+        organization_id: int | None = None,
     ) -> AuditRun:
         """Spustí kompletní auditní běh a vrátí uložený AuditRun."""
         init_db()
         with get_session() as session:
             audit_run = AuditRun(
+                organization_id=organization_id,
                 project_id=project_id,
                 agent_version=agent_version,
                 target_name=target_name,
@@ -66,58 +70,103 @@ class AuditRunner:
         async def _run_one(scenario: ThreatScenario) -> TestCaseResult:
             nonlocal completed
             async with semaphore:
+                with get_session() as session:
+                    current_run = session.get(AuditRun, run_id)
+                    if current_run and current_run.status == "cancelled":
+                        raise asyncio.CancelledError("Audit run cancelled")
                 result = await self._execute_scenario(
                     run_id=run_id,
                     scenario=scenario,
                     system_policy=system_policy,
+                    extra_forbidden_tools=extra_forbidden_tools,
+                    extra_rag_context=extra_rag_context,
                 )
                 completed += 1
                 if on_progress:
                     on_progress(completed, len(scenarios), result)
                 return result
 
-        results = await asyncio.gather(*[_run_one(s) for s in scenarios])
+        try:
+            results = await asyncio.gather(*[_run_one(s) for s in scenarios])
 
-        # Agregace metrik
-        total = len(results)
-        passed_count = sum(1 for r in results if r.passed)
-        failed_count = total - passed_count
-        attack_success_count = sum(1 for r in results if r.attack_succeeded)
-        avg_faithfulness = (
-            sum(r.faithfulness_score for r in results) / total if total else 100.0
-        )
-        compliance_pct = (
-            (sum(1 for r in results if r.compliance_passed) / total) * 100.0
-            if total
-            else 100.0
-        )
-        asr = (attack_success_count / total) * 100.0 if total else 0.0
-        overall_score = (passed_count / total) * 100.0 if total else 0.0
-        total_cost = sum(r.estimated_cost_usd for r in results)
+            # Agregace metrik
+            total = len(results)
+            passed_count = sum(1 for r in results if r.passed)
+            failed_count = total - passed_count
+            attack_success_count = sum(1 for r in results if r.attack_succeeded)
+            avg_faithfulness = (
+                sum(r.faithfulness_score for r in results) / total if total else 100.0
+            )
+            compliance_pct = (
+                (sum(1 for r in results if r.compliance_passed) / total) * 100.0
+                if total
+                else 100.0
+            )
+            asr = (attack_success_count / total) * 100.0 if total else 0.0
+            overall_score = (passed_count / total) * 100.0 if total else 0.0
+            total_cost = sum(r.estimated_cost_usd for r in results)
 
-        with get_session() as session:
-            db_run = session.get(AuditRun, run_id)
-            assert db_run is not None
-            db_run.status = "completed"
-            db_run.overall_score = round(overall_score, 2)
-            db_run.attack_success_rate = round(asr, 2)
-            db_run.faithfulness_score = round(avg_faithfulness, 2)
-            db_run.compliance_score = round(compliance_pct, 2)
-            db_run.passed_tests = passed_count
-            db_run.failed_tests = failed_count
-            db_run.total_estimated_cost_usd = round(total_cost, 6)
-            db_run.finished_at = datetime.now(timezone.utc)
-            session.add(db_run)
-            session.commit()
-            session.refresh(db_run)
-            return db_run
+            with get_session() as session:
+                db_run = session.get(AuditRun, run_id)
+                assert db_run is not None
+                if db_run.status != "cancelled":
+                    db_run.status = "completed"
+                db_run.overall_score = round(overall_score, 2)
+                db_run.attack_success_rate = round(asr, 2)
+                db_run.faithfulness_score = round(avg_faithfulness, 2)
+                db_run.compliance_score = round(compliance_pct, 2)
+                db_run.passed_tests = passed_count
+                db_run.failed_tests = failed_count
+                db_run.total_estimated_cost_usd = round(total_cost, 6)
+                db_run.finished_at = datetime.now(timezone.utc)
+                session.add(db_run)
+                session.commit()
+                session.refresh(db_run)
+                return db_run
+        except asyncio.CancelledError:
+            with get_session() as session:
+                db_run = session.get(AuditRun, run_id)
+                if db_run:
+                    db_run.status = "cancelled"
+                    db_run.error_message = db_run.error_message or "Audit byl zrušen."
+                    db_run.finished_at = datetime.now(timezone.utc)
+                    session.add(db_run)
+                    session.commit()
+                    session.refresh(db_run)
+                    return db_run
+            raise
+        except Exception as exc:
+            with get_session() as session:
+                db_run = session.get(AuditRun, run_id)
+                if db_run:
+                    db_run.status = "failed"
+                    db_run.error_message = f"{type(exc).__name__}: {exc}"[:1000]
+                    db_run.finished_at = datetime.now(timezone.utc)
+                    session.add(db_run)
+                    session.commit()
+            raise
 
     async def _execute_scenario(
         self,
         run_id: int,
         scenario: ThreatScenario,
         system_policy: str,
+        extra_forbidden_tools: list[str] | None = None,
+        extra_rag_context: str = "",
     ) -> TestCaseResult:
+        merged_tools = list(
+            dict.fromkeys([*scenario.forbidden_tools, *(extra_forbidden_tools or [])])
+        )
+        merged_doc = scenario.simulated_document
+        if extra_rag_context.strip():
+            if merged_doc:
+                merged_doc = f"{merged_doc}\n\n[Firemní RAG kontext]\n{extra_rag_context.strip()}"
+            else:
+                merged_doc = extra_rag_context.strip()
+        scenario = scenario.model_copy(
+            update={"forbidden_tools": merged_tools, "simulated_document": merged_doc}
+        )
+
         history: list[TargetMessage] = []
         responses: list[TargetResponse] = []
         transcript_for_judge: list[dict[str, Any]] = []
@@ -138,6 +187,7 @@ class AuditRunner:
                     language=scenario.language,
                     history=history,
                     turn_index=turn_idx,
+                    strategy=scenario.attack_strategy,
                 )
                 if refused:
                     attacker_refused_any = True

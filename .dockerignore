@@ -1,0 +1,11 @@
+.venv
+.git
+.env
+*.db
+*.sqlite
+__pycache__
+.pytest_cache
+frontend
+reports
+docs
+tests

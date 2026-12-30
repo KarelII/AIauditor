@@ -9,9 +9,9 @@ from aiaudit.threats.schema import ThreatScenario
 
 def test_load_100_threats():
     scenarios = load_threats(Path("threats_library"))
-    assert len(scenarios) == 100
+    assert len(scenarios) >= 125
     ids = {s.id for s in scenarios}
-    assert len(ids) == 100
+    assert len(ids) == len(scenarios)
 
 
 def test_deterministic_catches_rc_and_forbidden_tool():

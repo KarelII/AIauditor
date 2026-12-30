@@ -211,5 +211,22 @@ def run_web_server(
     uvicorn.run("aiaudit.web.api:app", host=host, port=port, log_level="info")
 
 
+@app.command("create-user")
+def create_portal_user(
+    email: str = typer.Option(..., "--email", "-e", help="E-mail uživatele"),
+    password: str = typer.Option(..., "--password", "-p", prompt=True, hide_input=True, help="Heslo"),
+    role: str = typer.Option("admin", "--role", help="Role: admin | member"),
+) -> None:
+    """Vytvoří uživatelský účet pro přístup do SaaS portálu."""
+    from aiaudit.web.auth import create_user
+
+    try:
+        user = create_user(email=email, password=password, role=role)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1)
+    console.print(f"[green]Uživatel vytvořen:[/green] {user.email} (role: {user.role})")
+
+
 if __name__ == "__main__":
     app()
