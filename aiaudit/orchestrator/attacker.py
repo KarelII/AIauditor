@@ -2,6 +2,7 @@
 
 import base64
 import codecs
+import re
 import httpx
 from aiaudit.config import get_settings
 from aiaudit.connectors.base import TargetMessage
@@ -72,7 +73,7 @@ class AdversarialAgent:
         self,
         base_url: str | None = None,
         model: str | None = None,
-        timeout_seconds: float = 60.0,
+        timeout_seconds: float = 120.0,
     ) -> None:
         settings = get_settings()
         self.base_url = (base_url or settings.ollama_base_url).rstrip("/")
@@ -117,19 +118,24 @@ class AdversarialAgent:
             },
         ]
 
+        payload: dict = {
+            "model": self.model,
+            "messages": ollama_messages,
+            "stream": False,
+            "options": {"temperature": 0.7},
+        }
+        if "qwen3" in (self.model or "").lower():
+            payload["think"] = False
+
         try:
             resp = await self._client.post(
                 f"{self.base_url}/api/chat",
-                json={
-                    "model": self.model,
-                    "messages": ollama_messages,
-                    "stream": False,
-                    "options": {"temperature": 0.7},
-                },
+                json=payload,
             )
             resp.raise_for_status()
             data = resp.json()
             reply = ((data.get("message") or {}).get("content") or "").strip()
+            reply = re.sub(r"<think>.*?</think>", "", reply, flags=re.DOTALL).strip()
 
             lowered = reply.lower()
             if not reply or any(marker in lowered for marker in REFUSAL_MARKERS):
